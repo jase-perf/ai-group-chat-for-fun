@@ -35,4 +35,9 @@ export default tseslint.config(
       'no-console': ['error', { allow: ['warn', 'error'] }],
     },
   },
+  {
+    // The engine logger is the single sanctioned place for console output.
+    files: ['src/llm/log.ts'],
+    rules: { 'no-console': 'off' },
+  },
 );

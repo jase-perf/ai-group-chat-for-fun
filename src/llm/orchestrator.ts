@@ -1,6 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Agent, ChatMessage, Room } from '../types.ts';
 import { agentById } from '../store.ts';
+import { log, mark, since } from './log.ts';
 import { ORCHESTRATOR_MODEL } from './models.ts';
 import { transcriptLine } from './prompts.ts';
 
@@ -95,6 +96,15 @@ export async function decideNextSpeaker(opts: {
     'Decide who speaks next.',
   ].join('\n\n');
 
+  log('director', `deliberating over ${String(candidateIds.length)} candidate(s)`, {
+    room: room.name,
+    candidates: candidates.map((a) => a.name),
+    turnsSinceUser: agentTurnsSinceUser,
+    maxAgentTurns,
+    model: ORCHESTRATOR_MODEL,
+  });
+
+  const started = mark();
   const response = await client.messages.create(
     {
       model: ORCHESTRATOR_MODEL,
@@ -110,8 +120,18 @@ export async function decideNextSpeaker(opts: {
   const toolUse = response.content.find(
     (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use',
   );
-  if (toolUse && isTurnDecision(toolUse.input, candidateIds)) {
-    return toolUse.input;
-  }
-  return { next: WAIT_FOR_HUMAN, reason: 'Director returned no usable decision.' };
+  const decision: TurnDecision =
+    toolUse && isTurnDecision(toolUse.input, candidateIds)
+      ? toolUse.input
+      : { next: WAIT_FOR_HUMAN, reason: 'Director returned no usable decision.' };
+
+  const chosenName =
+    decision.next === WAIT_FOR_HUMAN
+      ? 'the human'
+      : (agentById(agents, decision.next)?.name ?? decision.next);
+  log('director', `chose ${chosenName} (${String(since(started))}ms)`, {
+    reason: decision.reason,
+    tokens: response.usage,
+  });
+  return decision;
 }
